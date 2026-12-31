@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>改选以后，还要再问一次吗？</title>
+<style>
+:root{--navy:#112f44;--blue:#165d89;--light:#eff6fa;--green:#126344;--red:#a13820;--line:#d4dfe5;--muted:#536878}
+*{box-sizing:border-box}
+body{background:#f2f5f6;color:var(--navy);margin:0;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1020px,94%);margin:20px auto 48px;overflow-wrap:anywhere}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,4.2vw,29px)}h2{font-size:18px}
+small,footer,.note{color:var(--muted);font-size:13px}
+header small,.cost{color:var(--blue);font-weight:650}
+nav,.line,.grid{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.line{justify-content:space-between}nav{margin-block:12px}
+section{border:1px solid var(--line);padding:16px 19px;background:#fff;border-radius:10px;margin-top:12px}
+select,button,label{font:inherit;cursor:pointer;max-width:100%}
+select,button{background:#fff;color:inherit;border:1px solid #a5b7c3;border-radius:6px;padding:6px 9px}
+button:hover,select:hover{border-color:var(--blue);background:var(--light)}
+:focus-visible{outline:3px solid #c26c0b;outline-offset:2px}
+button:disabled{opacity:.55;cursor:default}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px}
+th,td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:center}
+thead{font-size:13px;color:var(--muted)}
+th:first-child{width:26%;text-align:left}
+#cases th:first-child{width:20%}
+#cases th:nth-child(2){width:33%}
+.best{background:#e6f4ef}
+p{margin-block:6px}
+.grid{align-items:stretch;margin:13px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+article{background:var(--light);border-radius:6px;padding:10px}
+article:last-child{background:#e6f4ef}
+article b{display:block;margin:5px 0}
+.good{color:var(--green)}.bad{color:var(--red)}
+footer{margin-top:16px}
+a{color:var(--blue)}
+[hidden]{display:none!important}
+@media(max-width:650px){
+  section{padding:10px}
+  table{font-size:12px}td,th{padding:6px 2px}
+  thead{font-size:12px}
+  .grid{grid-template-columns:1fr 1fr}
+  button,select{font-size:14px}
+  th:first-child{width:24%}
+}
+</style>
+</head>
+<body>
+<main>
+<header><small>排障复核　/　R410 · R411</small>
+<h1>改选以后，还要再问一次吗？</h1>
+<p>首次只看指标，第二次补看调用追踪。这里仅收录两次首选服务不同的工单。第三次独立重读看不到前两次选择。</p>
+</header>
+<section>
+<div class="line"><h2>同一批工单的复核结果</h2>
+<nav><select id="site" aria-label="工单批次">
+<option value="R405">购票 · 首分钟（17 张）</option>
+<option value="R329">商城 · 十分钟（25 张）</option>
+<option value="R386">购票 · 十分钟（5 张）</option></select>
+<select id="pass" aria-label="重读轮次"></select></nav></div>
+<table id="totals">
+<thead><tr><th>采用的服务</th><th>问模型</th><th>服务对</th><th>首错对</th><th>全错步对</th><th>误拒正确愿派</th><th>漏掉错误愿派</th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="summary" class="note"></p>
+<p class="note">绿色行是分流方案。追踪榜首记录方能在两次选择中挑出一个就采用它，否则问模型。调用次数按旧答卷模拟，只算第三次复核。</p>
+</section>
+<section>
+<div class="line"><h2>逐题核对</h2>
+<nav>
+<select id="filter" aria-label="筛选工单"><option value="any">全部改选</option>
+<option value="save">分流省去重读</option><option value="harm">分流改坏末选</option>
+<option value="help">分流改对末选</option><option value="both">两次都错</option>
+<option value="lucky">有方法判对双错却选错服务</option><option value="wrong">末次愿派错</option>
+</select><select id="ticket" aria-label="工单编号"></select>
+<button id="prev">上一张</button><button id="next">下一张</button></nav></div>
+<p id="empty" hidden>该批没有符合条件的工单。</p>
+<div id="detail">
+<div class="grid" id="story"></div>
+<p id="call" aria-live="polite"></p>
+<table id="cases"><thead><tr><th>方法</th><th>复核首选</th><th>推断的错步</th><th>服务</th><th>完整错步</th></tr></thead><tbody></tbody></table>
+<p class="note" id="warn"></p>
+</div>
+</section>
+<footer>按单一故障服务标注核对。暂缓也要填写服务名。若复核选了第三个服务，便推断两次都错，仍可能没找到真实故障。愿派代表意向，没有实际派单。三批工单分别统计。</footer>
+</main>
+<script>
+"use strict";
+const data=__DATA__;
+const $=s=>document.querySelector(s);
+const site=$("#site"), pass=$("#pass"), ticket=$("#ticket"), filter=$("#filter");
+const methods={b:"保留末选",T:"只看追踪榜首",G:"榜首或末选",D:"仅暂缓时问",P:"全部重读",H:"按榜首分流"};
+let list=[],matching=[];
+function node(name,label,css=""){
+  const o=document.createElement(name); o.textContent=label; o.className=css; return o;
+}
+function review(r,m){
+  const p=r.p[Number(pass.value)];
+  const direct=r.T!=null && (r.T===r.a || r.T===r.b);
+  const pick=({b:r.b,T:r.T,G:direct?r.T:r.b,D:r.send?r.b:p,P:p,H:direct?r.T:p})[m];
+  const call=m==="P" || (m==="D"&&!r.send) || (m==="H"&&!direct);
+  const steps=s=>s===r.a?"仅第二次":s===r.b?"仅第一次":"两次都错";
+  const stepsOk=!!pick && steps(pick)===steps(r.truth);
+  return {pick,call,service:pick===r.truth,first:!!pick && (pick===r.a)===(r.truth===r.a),exact:stepsOk,
+    reject:!!pick && r.send && r.b===r.truth && pick!==r.b,miss:r.send && r.b!==r.truth && (!pick || pick===r.b),
+    steps:pick?steps(pick):"无有效回答",truth:steps(r.truth),lucky:stepsOk && pick!==r.truth};
+}
+function line(table,m,parts){
+  const tr=node("tr","",m==="H"?"best":"");
+  const th=node("th",methods[m]); th.scope="row"; tr.append(th);
+  parts.forEach(v=>tr.append(node("td",v,v==="对"?"good":v==="错"?"bad":"")));
+  $(table+" tbody").append(tr);
+}
+function totals(){
+  $("#totals tbody").replaceChildren();
+  for(const m of Object.keys(methods)){
+    const v=list.map(k=>review(data[k],m));
+    line("#totals",m,["call","service","first","exact","reject","miss"].map(x=>v.filter(o=>o[x]).length));
+  }
+  const good=list.filter(k=>data[k].send && data[k].b===data[k].truth).length;
+  const wrong=list.filter(k=>data[k].send && data[k].b!==data[k].truth).length;
+  $("#summary").textContent="共 "+list.length+" 张。第二次愿派且正确 "+good+" 张，愿派但错误 "+wrong+" 张，其余暂缓。榜首或末选指能在两次选择间判断时信榜首，否则保留末选。";
+}
+function show(){
+  const id=ticket.value, r=data[id];
+  $("#detail").hidden=!r; $("#empty").hidden=!!r;
+  $("#prev").disabled=$("#next").disabled=matching.length<2;
+  ticket.disabled=!r;
+  if(!r){location.hash="";return}
+  if(location.hash!=="#"+id)location.hash=id;
+  $("#story").replaceChildren();
+  const add=(title,v,note)=>{
+    const item=node("article","");
+    item.append(node("small",title),node("b",v),node("small",note));
+    $("#story").append(item);
+  };
+  const h=review(r,"H");
+  add(id+" · 第一次",r.a,"仅指标");
+  add("第二次",r.b,r.send?"愿意派单":"暂缓派单");
+  add("追踪榜首记录方",r.T||"未确定","指标榜首为 "+(r.M||"未确定"));
+  add("标注服务",r.truth,h.truth);
+  $("#call").textContent=h.call?"两次选择都与榜首不同，分流后请模型独立重读。":"榜首支持第"+(r.T===r.a?"一":"二")+"次选择，分流后省去一次重读。";
+  $("#cases tbody").replaceChildren();
+  let lucky=[];
+  for(const m of Object.keys(methods)){
+    const a=review(r,m);
+    if(a.lucky)lucky.push(methods[m]);
+    line("#cases",m,[a.pick||"缺答",a.steps,a.pick?(a.service?"对":"错"):"缺答",a.pick?(a.exact?"对":"错"):"缺答"]);
+  }
+  $("#warn").textContent=lucky.length?"注意，"+lucky.join("、")+"判对了两步都错，但选出的第三个服务也不对。":"";
+}
+function choose(prefer){
+  matching=list.filter(k=>{
+    const r=data[k],a=review(r,"H");
+    return ({any:true,save:!a.call,harm:r.b===r.truth&&!!a.pick&&!a.service,help:r.b!==r.truth&&a.service,
+      both:r.a!==r.truth&&r.b!==r.truth,lucky:Object.keys(methods).some(m=>review(r,m).lucky),
+      wrong:r.send&&r.b!==r.truth})[filter.value];
+  });
+  ticket.replaceChildren(...matching.map(k=>new Option(k,k)));
+  if(matching.includes(prefer))ticket.value=prefer;
+  show();
+}
+function setup(k){
+  list=Object.keys(data).filter(k=>data[k].site===site.value);
+  pass.replaceChildren(...data[list[0]].p.map((v,i)=>new Option(i?"第二遍":"第一遍",i)));
+  pass.value=String(pass.options.length-1);
+  filter.value="any";
+  totals();choose(k);
+}
+function openTicket(){
+  const k=location.hash.slice(1);
+  if(!Object.hasOwn(data,k)||ticket.value===k)return;
+  if(site.value!==data[k].site){site.value=data[k].site;setup(k)}
+  else{if(!matching.includes(k))filter.value="any";choose(k)}
+}
+window.addEventListener("hashchange",openTicket);
+site.onchange=()=>setup();
+filter.onchange=()=>choose(ticket.value);
+pass.onchange=()=>{totals();choose(ticket.value)};
+ticket.onchange=show;
+for(const [sel,i] of [["#prev",-1],["#next",1]]){
+  $(sel).onclick=()=>{ticket.selectedIndex=(ticket.selectedIndex+i+matching.length)%matching.length;show()};
+}
+const start=location.hash.slice(1);
+if(Object.hasOwn(data,start)) openTicket();else setup("t090");
+</script>
+</body>
+</html>
