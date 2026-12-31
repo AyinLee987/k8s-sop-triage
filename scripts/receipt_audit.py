@@ -159,6 +159,32 @@ def timeline(stream, opened):
     return steps
 
 
+def unsubmitted(d, opened, finished):
+    """A failed registration creates no submission event. Bound calls by CLI exit."""
+    need(not (d / "end").exists() and not (d / "receipt").exists())
+    numbered = history.prior.r.read_numbered
+    counts, _ = history.log.check_calls(d)
+    replies = iter(numbered(d / "observed"))
+    rows = []
+    for call, wire in zip(numbered(d), numbered(d / "transport"), strict=True):
+        need(opened <= wire["began"] / 1e9 <= wire["encoded"] / 1e9 <= finished)
+        need(wire["command"][0] in history.log.ALLOWED)
+        need(
+            call["op"] == " ".join(wire["command"])
+            and wire["error"] is ("digest" not in call)
+        )
+        response = None
+        if not wire["error"]:
+            response = next(replies)
+            need(response["args"]["command"].split() == wire["command"])
+            need(
+                response["sha"] == wire["sha"] == history.log.checksum(response["data"])
+            )
+        rows.append((call, wire, response))
+    need(not next(replies, None))
+    return rows, counts
+
+
 def seat(folder, row, arm, record, ticket, opened_after, closed_before):
     name = row["seats"][arm]
     d = folder / "seats" / name
@@ -183,7 +209,9 @@ def seat(folder, row, arm, record, ticket, opened_after, closed_before):
     need(
         args["submitted"] == record["submitted"] and record["tokens"] == args["usages"]
     )
-    if record["queries"]:
+    if not record["submitted"]:
+        stream, counts = unsubmitted(d, opened, args["finished"])
+    elif record["queries"]:
         stream, counts = pods.read(d)
     else:
         counts, _ = history.log.check_calls(d)

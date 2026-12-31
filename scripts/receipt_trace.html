@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>哪一步没能继续调查？ · R370 排障回放</title>
+<style>
+:root{--ink:#152f38;--muted:#526875;--line:#d9e2e4;--teal:#006d61;--mint:#d7f2e8;--blue:#2e5796;--sky:#e2edff;--warm:#cc8414;--fail:#a53720}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f6;color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}
+h1{font-weight:660;font-size:clamp(23px,3vw,32px);line-height:1.35}
+h2{font-size:18px}h3{font-size:14px}
+button,select{background:white;color:inherit;border:1px solid #b8c7ca;border-radius:7px;min-height:38px;line-height:1.35;font-size:14px;font-family:inherit;cursor:pointer;max-width:100%;padding:7px 12px}
+button[disabled]{opacity:.48;cursor:default}
+button:hover:not(:disabled),select:hover{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+:focus-visible{outline:3px solid #b66c00;outline-offset:3px}
+[hidden]{display:none!important}
+small,.sub,footer{font-size:13px;color:var(--muted)}
+strong,button{font-weight:600}
+main,.mast{width:min(1180px,94%);margin:auto}
+header{background:#122f3d;color:white}
+.mast,.section-title,.tabs,.cases,.legend,.nav,#citations,.inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.mast,.section-title{justify-content:space-between}
+.mast{padding:21px 0}
+.kicker{font-size:13px;color:#a3e4d5;letter-spacing:.12em;font-weight:600;margin-bottom:5px}
+.cases{font-size:14px;color:#def2f0}
+.cases button{background:transparent;color:white;border-color:#7d96a0;min-width:72px}
+.cases button[aria-pressed=true]{background:#a9ebdc;color:#12373c;border-color:#a9ebdc}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:17px 0 10px}
+.tabs button{color:var(--muted);padding:11px;text-align:left}
+.tabs b{display:inline-block;min-width:26px;text-align:center;padding:3px;background:#eef3f4;color:var(--ink);border-radius:5px;margin-right:7px}
+.tabs button[aria-pressed=true]{background:#08685e;color:#fff;border-color:var(--teal)}
+.tabs button[aria-pressed=true] b{background:#cbf7ed;color:#164b44}
+.sheet{background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:13px;box-shadow:0 2px 6px #102b3905}
+.pad{padding:17px 21px}
+#summary{font-size:clamp(18px,2.2vw,24px);line-height:1.4}
+.flow{display:grid;grid-template-columns:1fr 24px 1fr 24px 1fr;gap:8px;align-items:stretch;margin:13px 0}
+.phase{background:#f3f6f7;padding:11px 14px;border-radius:9px;min-width:0;overflow-wrap:anywhere}
+.phase strong{display:block;font-size:16px;margin:2px 0}
+.phase.head{background:#eff5ff}.head h3{color:#315784}
+.phase.tail{background:#e9f7f1}.tail h3{color:var(--teal)}
+.arrow{align-self:center;text-align:center;color:#6a858b;font-size:22px}
+.jump{padding:3px 7px;color:var(--blue);min-height:30px;margin-right:7px;border-color:#9db5d2}
+.tail .jump{color:var(--teal);border-color:#81c3b1}
+.statement{border-top:1px solid var(--line);padding-top:11px}
+#claim,#plan,#picked,#scope{overflow-wrap:anywhere}
+#claim{font-weight:650}#plan{font-size:14px;color:var(--muted)}
+#citations{gap:4px;margin:7px 0 4px;font-size:14px}
+#citations .jump{color:#724207;background:#fff6dd;border-color:#e7c077}
+#activity{font-size:13px;color:var(--muted);margin-top:7px}
+.legend{font-size:13px;color:var(--muted);gap:11px}
+.legend span{white-space:nowrap}.legend i{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:4px;border-radius:3px}
+i.start{background:var(--sky);border:1px solid #6a99d4}
+i.source{background:#fff2c7;border-bottom:3px solid var(--warm)}
+i.follow{background:var(--teal)}
+i.bad{background:#ffefe9;border:1px solid #c36750}
+#tracks{margin:9px 0}
+.track{display:grid;align-items:center;gap:10px;grid-template-columns:92px minmax(0,1fr);padding:10px 0;border-top:1px solid #e5ecec}
+.track-label{text-align:left;line-height:1.4;border:0;background:#f1f4f5;padding:6px 10px;font-size:13px}
+.selected .track-label{background:#113e47;color:white}
+.timeline{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:5px;min-width:0}
+.cell{position:relative;padding:1px 0;min-height:34px;min-width:0;font:550 13px/1.25 ui-monospace,Consolas,monospace;border-radius:5px;background:#f9fbfb;border-color:#c5d2d5;color:#344f58}
+.cell.start{background:var(--sky);border-color:#7ba4da;color:#20467b}
+.cell.follow{background:var(--teal);border-color:var(--teal);color:white}
+.cell.source{box-shadow:inset 0 -4px var(--warm)}
+.cell.bad{background:#ffede6;color:var(--fail);border-color:#ce7965}
+.cell.bad:before{content:"×";position:absolute;right:0;top:-6px;width:12px;height:12px;background:var(--fail);color:#fff;border-radius:50%;font:600 11px/12px system-ui}
+.cell[aria-current=step]{outline:2px solid #132f3b;outline-offset:1px}
+#detail{background:#f0f5f6;border-radius:9px;padding:13px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:11px;align-items:center}
+#picked{font-size:16px;line-height:1.45;margin-bottom:4px}
+.nav{gap:5px}.nav button,.nav select{padding:6px 10px}
+#scope{margin-top:10px}
+#reveal{padding:8px 13px;background:#173d4b;color:white;border-color:#173d4b}
+#grades{margin-top:12px}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px}
+th{background:#f2f6f6;font-weight:600}
+#grades p{margin-top:9px}
+footer{padding:2px 2px 25px}
+@media(max-width:1130px){.timeline{grid-template-columns:repeat(min(16,var(--cols)),minmax(0,1fr))}}
+@media(max-width:810px){
+ .timeline{grid-template-columns:repeat(min(12,var(--cols)),minmax(0,1fr))}
+ .flow{grid-template-columns:1fr 14px 1fr 14px 1fr;gap:6px}
+ .phase{padding:9px 10px}.phase strong{font-size:15px}
+ .pad{padding:14px}#detail{grid-template-columns:1fr}
+ .nav select{flex-grow:1}
+}
+@media(max-width:620px){
+ .mast{padding:14px 0}.tabs{gap:5px;margin-top:12px}
+ .tabs button{padding:7px 1px;text-align:center;font-size:13px}
+ .tabs b{display:block;width:26px;margin:0 auto 4px}
+ .flow{grid-template-columns:1fr;gap:5px;margin:10px 0}
+ .phase{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;column-gap:6px}
+ .phase strong{margin:0}.phase small{grid-column:2}
+ .arrow{display:none}
+ .timeline{grid-template-columns:repeat(min(8,var(--cols)),minmax(0,1fr));gap:6px}
+ .track{grid-template-columns:1fr;gap:6px}
+ .track-label{min-height:30px;padding:5px 9px}
+ .cell{min-height:36px}
+ .pad{padding:12px}
+ .legend{font-size:12px;gap:8px}
+ #detail{padding:11px}
+ .nav button,.nav select{font-size:13px;padding:6px 7px}
+ #reveal{width:100%}
+ th,td{padding:7px 4px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<header><div class="mast">
+ <div><div class="kicker">R370　/　排障调查回放</div><h1>哪一步没能继续调查？</h1></div>
+ <nav id="cases" class="cases" aria-label="切换工单">工单</nav>
+</div></header>
+<main>
+<nav class="tabs" aria-label="切换调查方式">
+ <button data-arm="A"><b>A</b>直接调查</button>
+ <button data-arm="B"><b>B</b>只确认回执</button>
+ <button data-arm="C"><b>C</b>登记判断</button>
+</nav>
+<section class="sheet pad" aria-label="回包与登记">
+ <p class="sub">FV03 结账延迟。B 和 C 都报告非交互审批阻止了登记。服务端没有收到登记请求，因此本轮不比较诊断准确率。</p>
+ <div class="section-title">
+  <h2 id="summary" aria-live="polite"></h2>
+  <span class="sub" id="elapsed"></span>
+ </div>
+ <div class="flow">
+  <div class="phase head"><h3 id="headTitle">前端回包</h3><strong id="trigger"></strong><small id="returned"></small></div>
+  <span class="arrow" aria-hidden="true">→</span>
+  <div class="phase"><h3 id="receiptTitle">登记</h3><strong id="receipt"></strong><small id="interval"></small></div>
+  <span class="arrow" aria-hidden="true">→</span>
+  <div class="phase tail"><h3 id="nextTitle">后续首查</h3><strong id="first"></strong><small id="wait"></small></div>
+ </div>
+ <div class="statement">
+  <p id="claim"></p><div id="citations"></div><p id="plan"></p><p id="activity"></p>
+ </div>
+</section>
+<section class="sheet pad" aria-label="每组查询时间轴">
+ <div class="section-title"><h2>逐次查询</h2>
+  <div class="legend"><span><i class="start"></i>前端回包</span><span><i class="source"></i>引文出处</span><span><i class="follow"></i>后续首查</span><span><i class="bad"></i>查询失败</span></div>
+ </div>
+ <p class="sub">点编号查看请求与返回。编号只在本组有效，同一列可能查了不同内容。</p>
+ <div id="tracks"></div>
+ <div id="detail" aria-live="polite">
+  <div><h3 id="picked"></h3><p id="timing" class="sub"></p></div>
+  <nav class="nav" aria-label="逐步回放">
+   <button id="prev">← 上一查</button><select id="step" aria-label="当前查询编号"></select><button id="next">下一查 →</button>
+  </nav>
+ </div>
+ <p class="sub" id="scope"></p>
+</section>
+<section class="sheet pad">
+ <div class="section-title"><div><h2>三组执行结果</h2><p class="sub">以下时间从各组实际开始调查算起。</p></div>
+ <button id="reveal" aria-controls="grades" aria-expanded="false">显示记录</button></div>
+ <div id="grades" hidden></div>
+</section>
+<footer>
+ A 组按相同条件事后对齐。B 组原计划只回编号，C 组原计划另报判断，允许未定。工具记录了查询顺序和返回时间，无法确认模型何时读完日志或首次判断出错。被拦截的请求不占查询额度。
+</footer>
+</main>
+<script>
+const records=<!--DATA-->;
+const $=id=>document.getElementById(id);
+const text=(id,t)=>{$(id).textContent=t;};
+const node=(tag,label,parent)=>{
+ const item=document.createElement(tag);
+ item.textContent=label;
+ parent.append(item);
+ return item;
+};
+const cases=Object.keys(records),arms=['A','B','C'];
+const units={network:'网络',app:'应用',cpu:'CPU',unknown:'机制未定',other:'其他机制'};
+const service=name=>({unknown:'对象未定',resource:'资源查询',none:'无需再查'}[name]||name||'未记录');
+const status=s=>({ok:'查询成功',missing:'查无对象',error:'查询报错'}[s]||'状态未知');
+const opinion=s=>({interval:'仅定位到区间',confirmed:'作出明确判断',open:'仍未定'}[s]||'未记录');
+const fmt=n=>Number.isFinite(n)?Number(n.toFixed(3))+' 秒':'时间未记录';
+const isNum=n=>Number.isInteger(n)&&n>0;
+const scene=(a=arm)=>records[key][a];
+let key=cases[0],arm='C',selected=null,revealed=false;
+function points(a){
+ const row=scene(a),p=row.checkpoint,logs=row.steps;
+ const trig=isNum(p.trigger)&&p.trigger<=logs.length?p.trigger:null;
+ const next=trig!==null&&p.after>0&&trig<logs.length?trig+1:null;
+ const statement=a==='C'&&p.registered?p.statement:null;
+ const pages=statement?statement.pages:[];
+ return {row,p,logs,trig,next,statement,pages};
+}
+function jump(id,i,title){
+ const box=$(id);
+ box.replaceChildren();
+ if(i!==null){
+  const button=node('button','#'+i,box);
+  button.type='button';button.className='jump';button.dataset.jump=i;
+  button.onclick=()=>choose(arm,i,true);
+ }
+ node('span',title,box);
+}
+function describe(){
+ const {row,p,logs,trig,next,statement,pages}=points(arm);
+ const base=arm==='A', brief=arm==='B';
+ const acknowledged=!base&&p.registered;
+ let title;
+ if(trig===null)title=base?'A 没有可对齐的前端回包':arm+' 没有触发登记';
+ else if(base)title=next?'A 组以第 '+next+' 次查询作事后对照':'A 在对齐点后没有继续查询';
+ else if(!acknowledged)title=arm+' 收到前端回包，未完成登记';
+ else if(!next)title=arm+' 完成登记后没有继续查询';
+ else title=arm+' 组在第 '+next+' 次查询前'+(brief?'确认了回执':statement?'登记了判断':'完成了登记');
+ text('summary',title);
+ text('elapsed',key+' · '+logs.length+' 次查询 · '+fmt(row.elapsed));
+ text('headTitle',base?'事后对齐':'触发回包');
+ jump('trigger',trig,trig?'前端业务日志':'未见符合条件的回包');
+ text('returned',trig?'开始后 '+fmt(logs[trig-1][1])+' 返回':'未形成对齐点');
+ text('receiptTitle',base?'原流程':brief?'回执确认':'判断登记');
+ text('receipt',base?'未要求登记':trig===null?'未触发':!acknowledged?'未完成':brief?'已确认编号':statement?opinion(statement.status):'未记录判断');
+ text('interval',base?'按同一条件回看':acknowledged&&Number.isFinite(p.to_receipt_s)?'回包后 '+fmt(p.to_receipt_s):'');
+ text('nextTitle',base?'对齐后首查':'登记后首查');
+ jump('first',next,next?service(p.first):trig===null?'无对齐点':!base&&!acknowledged?'无登记后查询':'没有后续查询');
+ text('wait',next?[p.first_ok===true?'成功':p.first_ok===false?'失败':'结果未记录',
+  Number.isFinite(p.to_next_s)?'距回包 '+fmt(p.to_next_s):''].filter(Boolean).join(' · '):'');
+ const citations=$('citations');
+ citations.replaceChildren();citations.hidden=!statement;
+ if(statement){
+  text('claim','登记内容 · '+service(statement.service)+' / '+(units[statement.mechanism]||'机制未定')+' / '+opinion(statement.status));
+  node('span','引文 '+statement.length+' 字'+(pages.length?'，来源':'，没有引用'),citations);
+  for(const page of pages){
+   const b=node('button','#'+page,citations);
+   b.dataset.citation=page;b.className='jump';
+   b.disabled=!isNum(page)||page>logs.length;
+   b.onclick=()=>choose('C',page,true);
+  }
+  const match=statement.next_matches===null?'无法对照':statement.next_matches?'和实际首查一致':'和实际首查不同';
+  text('plan','计划 · '+service(statement.next)+'　/　'+match+(pages.length?'。引文能回指原页，不保证判断正确。':'。本次未提供引文。'));
+ }else{
+  text('claim',base?'A 组照常查询，没有要求留下中途判断。':brief?'B 组原本只需确认编号，未能完成。':'C 组原本需附一条判断或说明未定，未能完成。');
+  text('plan',trig?'前端回包取第一次含请求完成记录的页面。':'没有看到符合条件的前端回包，不能据此推断服务是否异常。');
+ }
+ const stats=[];
+ if(p.remaining!==null)stats.push('剩余额度 '+p.remaining+' 次');
+ if(trig!==null&&(base||acknowledged))stats.push((base?'对齐后':'登记后')+'查询 '+p.after+' 次，成功 '+p.after_ok+' 次');
+ if(!base)stats.push('服务端收到登记 0 次','拦截后续查询 '+p.rejected_queries+' 次','首次报告审批受阻 '+fmt(row.reported[0]));
+ text('activity',stats.join('　·　'));
+}
+function roles(info,i){
+ const parts=[];
+ if(i===info.trig)parts.push('前端回包');
+ if(info.pages.includes(i))parts.push('引文出处');
+ if(i===info.next)parts.push('后续首查');
+ return parts;
+}
+function timelines(){
+ const board=$('tracks');board.replaceChildren();
+ const max=Math.max(1,...arms.map(a=>scene(a).steps.length));
+ board.style.setProperty('--cols',String(max));
+ for(const a of arms){
+  const info=points(a);
+  const line=node('div','',board);line.className='track'+(a===arm?' selected':'');
+  const label=node('button',a+' · '+info.logs.length+' 次',line);
+  label.className='track-label';label.dataset.track=a;
+  label.setAttribute('aria-pressed',String(a===arm));label.onclick=()=>choose(a);
+  const grid=node('div','',line);grid.className='timeline';
+  if(!info.logs.length){
+   const empty=node('span','没有集群查询',grid);empty.className='sub';empty.style.gridColumn='1/-1';
+  }
+  info.logs.forEach(([start,end,act,target,state],idx)=>{
+   const i=idx+1;
+   const b=node('button',i,grid);
+   b.className='cell';
+   b.dataset.step=i;b.dataset.group=a;
+   if(i===info.trig)b.classList.add('start');
+   if(i===info.next)b.classList.add('follow');
+   if(info.pages.includes(i))b.classList.add('source');
+   if(state!=='ok')b.classList.add('bad');
+   b.title=[a+' #'+i,act,service(target),status(state),...roles(info,i)].join(' · ');
+   b.setAttribute('aria-label',b.title);
+   b.onclick=()=>choose(a,i,true);
+  });
+ }
+}
+function detail(){
+ const info=points(arm),steps=info.logs,step=$('step');
+ step.replaceChildren();
+ steps.forEach((entry,j)=>step.add(new Option(arm+' #'+(j+1),j+1)));
+ step.disabled=!steps.length;
+ $('prev').disabled=selected===null||selected<=1;
+ $('next').disabled=selected===null||selected>=steps.length;
+ for(const button of document.querySelectorAll('[data-step]')){
+  if(button.dataset.group===arm&&Number(button.dataset.step)===selected)button.setAttribute('aria-current','step');
+  else button.removeAttribute('aria-current');
+ }
+ if(!steps.length){
+  step.add(new Option('无查询',''));text('picked',arm+' 组没有集群查询');text('timing','');
+ }else{
+  step.value=String(selected);
+  const [start,end,action,target,state]=steps[selected-1];
+  text('picked',arm+' #'+selected+'　'+action+' · '+service(target)+' · '+status(state));
+  text('timing',['抵达 '+fmt(start),'返回 '+fmt(end),...roles(info,selected)].join('　/　'));
+ }
+ text('scope','时间从本组调查开始计。后续首查间隔从前端回包编码完毕算起，B、C 包含登记用时。只列公开的动作、服务和状态。');
+}
+function grades(){
+ const box=$('grades');
+ box.replaceChildren();box.hidden=!revealed;
+ text('reveal',revealed?'隐藏记录':'显示记录');
+ $('reveal').setAttribute('aria-expanded',String(revealed));
+ if(!revealed)return;
+
+ const table=node('table','',box);
+ const headings=node('tr','',node('thead','',table));
+ for(const label of ['组别','终稿','集群查询','报告审批受阻'])node('th',label,headings);
+ const body=node('tbody','',table);
+ for(const a of arms){
+  const r=scene(a),tr=node('tr','',body);
+  for(const label of [a,r.submitted?'已交':'未交',r.steps.length+' 次',r.reported.map(fmt).join('、')||'无'])node('td',label,tr);
+ }
+ node('p','B、C 的进程都正常退出，但没有通过登记，因而无法提交有效终稿。没有判卷。',box).className='sub';
+}
+function choose(a,i=null,focus=false){
+ const swap=arm!==a;
+ arm=a;
+ const info=points(a);
+ selected=isNum(i)&&i<=info.logs.length?i:info.trig??(info.logs.length?1:null);
+ for(const b of document.querySelectorAll('[data-case]'))b.setAttribute('aria-pressed',String(key===b.dataset.case));
+ for(const b of document.querySelectorAll('[data-arm]'))b.setAttribute('aria-pressed',String(arm===b.dataset.arm));
+ if(swap||!$('tracks').children.length)timelines();
+ describe();detail();
+ if(focus){
+  const button=document.querySelector('[aria-current="step"]');
+  if(button)button.focus({preventScroll:true});
+  $('detail').scrollIntoView({block:'nearest'});
+ }
+ try{history.replaceState(null,'','#'+key+'/'+arm+(selected===null?'':'/'+selected));}catch{}
+}
+function loadCase(k,a='C',i=null){
+ key=k;revealed=false;
+ $('tracks').replaceChildren();
+ choose(a,i);grades();
+}
+for(const k of cases){
+ const b=node('button',k,$('cases'));b.dataset.case=k;
+ b.onclick=()=>loadCase(k,arm);
+}
+for(const b of document.querySelectorAll('[data-arm]'))b.onclick=()=>choose(b.dataset.arm);
+$('prev').onclick=()=>choose(arm,selected-1);
+$('next').onclick=()=>choose(arm,selected+1);
+$('step').onchange=e=>choose(arm,Number(e.target.value));
+$('reveal').onclick=()=>{revealed=!revealed;grades();};
+function loadHash(){
+ const [k,a,i]=location.hash.slice(1).split('/');
+ loadCase(cases.includes(k)?k:cases[0],arms.includes(a)?a:'C',Number(i));
+}
+window.addEventListener('hashchange',loadHash);
+loadHash();
+</script>
+</body>
+</html>
