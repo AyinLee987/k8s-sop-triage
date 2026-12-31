@@ -5,7 +5,7 @@ from scripts import handoff_first_run as prior
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("CODE_REVIEW_RUN.json")
-DIGEST = None
+DIGEST = "cf66ee6af6f88959abc16ae51a52de9a736ca1fd5578c2e958269478017c3300"
 
 
 def collect(root):
