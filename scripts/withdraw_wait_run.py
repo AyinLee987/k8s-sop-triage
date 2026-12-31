@@ -5,7 +5,7 @@ from scripts import withdraw_wait as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("WITHDRAW_WAIT_RUN.json")
-DIGEST = None
+DIGEST = "a5dd2987cc34d6ac81f443936d274d6536da48179d4a60fbb9eb0a72fd9f2f79"
 
 
 def collect(root):

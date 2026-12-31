@@ -6,7 +6,7 @@ from scripts import withdraw_wait_score as scorer
 
 t, h, need = run.t, run.h, run.need
 DOC = t.DOC.with_name("WITHDRAW_WAIT_RESULT.json")
-DIGEST = None
+DIGEST = "005dd1c2aedc9b84b4a800089c70235e6db23936a76d8e23a31dfcee498f46e3"
 
 
 def report(answers, usage, labels):
