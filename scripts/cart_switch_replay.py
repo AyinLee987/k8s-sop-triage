@@ -10,7 +10,7 @@ from scripts import cart_switch_score as grade
 h, need = old.h, old.require
 valid = trial.valid
 DOC = old.FILE.with_name("CART_SWITCH.json")
-DIGEST = None
+DIGEST = "b2fe733190de01578a640a2bc1c63a8130d7e5328930142d34426d7a36f492cb"
 RPC = {
     "GetProduct": "ProductCatalogService",
     "AddItem": "CartService",

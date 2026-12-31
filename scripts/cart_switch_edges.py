@@ -7,7 +7,7 @@ from scripts import cart_switch_replay as r
 
 h, need = r.h, r.need
 DOC = r.DOC.with_name("CART_SWITCH_PATHS.json")
-DIGEST = None
+DIGEST = "f5c3190b76a6c4b4401d9de576af3458044b0725af64d6c79bbe632817ab4351"
 
 
 def trace(key, method, records):
