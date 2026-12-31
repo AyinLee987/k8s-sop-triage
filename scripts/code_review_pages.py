@@ -14,7 +14,7 @@ source = tt.source
 REV = "8b6c06a7a15bcecdbf70b611a13b789c5925dc17"
 INVENTORY = "78f08ee0948542b88fa86b1d5f839c5b36109f2855b4b1e475cfdcbbfc1faf61"
 DOC = traces.DOC.with_name("CODE_REVIEW_PAGES.json")
-DIGEST = None
+DIGEST = "3140e25f2f43c57c7c0b84bd1317a28b21cd058032ffbf8eef2fb4abdcacacb0"
 SEED = 202701406
 CAP = 1024 * 2**20
 
