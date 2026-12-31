@@ -89,7 +89,7 @@ def ready(items, first_score, labels):
     }
 
 
-def collect(progress=None):
+def collect(progress=None, snapshot=None):
     import pandas as pd
     import pyarrow as pa
 
@@ -117,6 +117,8 @@ def collect(progress=None):
         ticket_trace_check.check(df, cut, record)
         pages[k] = record
         del df
+        if snapshot:
+            snapshot(k, record, reader.remaining)
         if progress:
             progress(k)
     return {"source": [t.prefix.DIGEST, first.run.DIGEST], "items": pages}

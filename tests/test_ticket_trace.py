@@ -70,6 +70,32 @@ def test_emitter_must_be_visible_and_unique():
     assert r.emitter([row("ts-a")] * 2, NAMES) == "ts-a"
 
 
+def test_independent_rebuild_uses_identical_cut_and_group_order():
+    from random import Random
+
+    from scripts import ticket_trace_check as other
+
+    rng = Random(405)
+    raw = []
+    for i in range(4000):
+        raw.append(
+            (
+                rng.randrange(-700 * r.US, 100 * r.US),
+                rng.randrange(200000),
+                rng.choice([None, 0, 200, 400, 503]),
+                rng.choice(NAMES),
+                rng.choice([OP, "Get", "case-1234", "", " ", None]),
+            )
+        )
+    data = example(raw)
+    record = r.extract(data, CUT, NAMES)
+    assert record["eligible"] and record["masked"] > 0
+    other.check(data, CUT, record)
+    record["spans"][0] += 1
+    with pytest.raises(ValueError):
+        other.check(data, CUT, record)
+
+
 def test_recheck_mistakes_after_observable_coverage():
     items = {k: {"eligible": True} for k in "abcdef"}
     marks = {"all": {"selectable_wrong": list("abcde")}}
