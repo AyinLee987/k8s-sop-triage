@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>补查名额留给哪些工单？ · R329 值班复盘</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink:#192f44; --sub:#4c6173; --line:#d5e0e7; --light:#f1f5f8;
+  --green:#00675c; --mint:#e2f5ef; --blue:#195c92; --wash:#e9f3ff;
+  --rust:#943f2c; --rose:#ffefe8;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; color:var(--ink); background:var(--light);
+  font:15px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+main { max-width:1210px; margin:auto; padding:23px 25px }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(1.4rem,3vw,1.95rem); line-height:1.35 }
+h2 { font-size:1.08rem }
+h3 { font-size:.95rem }
+button, select, input { color:inherit; font:inherit; cursor:pointer; touch-action:manipulation }
+button,select { font-size:.9rem; min-height:41px; padding:7px 12px; border:1px solid #b9cbd4; background:white; border-radius:8px }
+button:hover:not(:disabled), select:hover:not(:disabled) { border-color:var(--green) }
+button:disabled, select:disabled { cursor:default; color:#697c8c; background:var(--light) }
+:focus-visible { outline:3px solid #b05500; outline-offset:3px }
+select { min-width:0 }
+small, .hint, footer { font-size:.83rem; color:var(--sub); line-height:1.65 }
+.sr { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+.flex { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; justify-content:space-between }
+.label { color:var(--green); font-weight:700; font-size:.82rem; margin-bottom:8px }
+.label b { background:var(--ink); color:white; letter-spacing:.06em; border-radius:5px; padding:2px 8px; margin-right:10px }
+header p { color:var(--sub); margin-top:6px }
+.toggle { font-weight:600; font-size:.9rem; cursor:pointer; display:flex; gap:8px; align-items:center; min-height:40px }
+.toggle input { width:19px; height:19px; accent-color:var(--green); margin:0 }
+#policies { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:17px 0 8px }
+#policies button { min-width:0; padding:14px 16px; text-align:left; border-radius:12px; border-color:var(--line); overflow-wrap:anywhere }
+#policies button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--green); color:var(--green); background:var(--mint); border-color:var(--green) }
+#policies strong { display:block; font-size:.96rem; margin-bottom:7px }
+#policies b { font-size:1.26rem; margin-right:5px }
+#policies .flex { align-items:baseline; line-height:1.3; gap:5px }
+.panel { border:1px solid var(--line); border-radius:13px; background:white; min-width:0 }
+.controls { padding:13px 17px; margin:15px 0 }
+.filters { display:flex; gap:9px 16px; flex-wrap:wrap; align-items:center }
+.filters label { font-size:.86rem; font-weight:600; display:flex; align-items:center; gap:7px }
+.filters select { font-size:.86rem; font-weight:400 }
+#reset { margin-left:auto; color:var(--blue); border-color:var(--line); font-size:.86rem }
+.navigate { display:grid; grid-template-columns:minmax(250px,1fr) auto auto auto; align-items:center; gap:9px; margin-top:11px; border-top:1px solid var(--line); padding-top:11px }
+#ticket { width:100%; background:#f8fafb; font-weight:600 }
+#count { color:var(--sub); font-size:.85rem; margin:0 5px; white-space:nowrap }
+.grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:15px; align-items:start }
+.box { padding:16px 17px }
+.box + .box { border-top:1px solid var(--line) }
+.stamp, .mark { border-radius:5px; background:var(--light); color:var(--sub); padding:3px 8px; font-size:.81rem; font-weight:600 }
+.stamp { background:var(--wash); color:var(--blue) }
+.attributes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:15px 0 0 }
+.attributes div { padding-left:14px; border-left:1px solid var(--line) }
+.attributes div:first-child { padding-left:0; border-left:0 }
+.attributes dt { color:var(--sub); font-size:.81rem }
+.attributes dd { margin:2px 0 0; font-weight:650; font-size:1.04rem }
+table { border-collapse:collapse; table-layout:fixed; width:100%; text-align:left; font-size:.87rem }
+td,th { border-block-end:1px solid var(--line); padding:11px 10px; overflow-wrap:anywhere; line-height:1.45 }
+thead th { font-size:.82rem; background:#f1f5f8; color:var(--sub) }
+tr > :first-child { padding-left:17px }
+#decisions tr > :first-child { width:27% }
+#decisions .result { width:18%; text-align:center }
+#decisions tr[data-chosen=true] { background:var(--wash) }
+#decisions tr[data-chosen=true] th { box-shadow:inset 4px 0 var(--blue); color:var(--blue) }
+.picked { display:block; font-size:.75rem; font-weight:600; color:var(--blue); margin-top:2px }
+.correct { background:var(--mint); color:var(--green) }
+.wrong { background:var(--rose); color:var(--rust) }
+.feedback { padding:14px 17px; border-bottom:1px solid var(--line) }
+.feedback strong { overflow-wrap:anywhere }
+.feedback p { margin-top:5px }
+#membership { margin:10px 0 }
+#membership p { font-size:.87rem; padding:5px 0; overflow-wrap:anywhere }
+#membership p + p { border-top:1px solid #e7eef1 }
+#membership b { font-size:.83rem; white-space:nowrap; font-weight:600 }
+.views { display:flex; gap:5px }
+.views button { min-height:38px; padding:5px 10px; font-size:.85rem; font-weight:600 }
+.views button[aria-pressed=true] { color:white; background:var(--ink); border-color:var(--ink) }
+#window { margin-top:9px }
+#evidence { border-top:1px solid var(--line); max-height:440px; overflow:auto; scrollbar-color:#90a8b6 transparent }
+#evidence:focus-visible { outline-offset:-3px }
+#evidence th,#evidence td { padding-block:9px }
+.metrics thead th { position:sticky; top:0 }
+.metrics tr > :first-child { width:60px; font-weight:500; color:var(--sub) }
+.metrics tr > :last-child { width:24%; text-align:right; padding-right:17px }
+.metrics tbody tr:first-child { background:#f2faf8 }
+.trace { padding:13px 17px }
+.trace + .trace { border-top:1px solid var(--line) }
+.trace h3 { font-size:.87rem; overflow-wrap:anywhere }
+.trace .hint { overflow-wrap:anywhere; margin:3px 0 9px }
+.trace .mark { font-weight:500; overflow-wrap:anywhere }
+.trace table { text-align:right; font-size:.82rem }
+.trace tr > :first-child { text-align:left; width:18% }
+#evidence .trace th, #evidence .trace td { padding:6px 5px }
+.trace thead th { font-weight:500 }
+.empty { padding:24px 17px; text-align:center; font-size:.92rem; color:var(--sub) }
+footer { margin:14px 2px 0 }
+[hidden] { display:none !important }
+@media (max-width:930px) {
+  main { padding:18px 14px }
+  .grid { grid-template-columns:1fr }
+  .filters { gap:8px }
+  #policies button { padding:13px 11px }
+  #policies .flex { flex-direction:column }
+}
+@media (max-width:640px) {
+  main { padding:15px 10px }
+  header { padding-inline:3px }
+  header p { font-size:.88rem }
+  .toggle { font-size:.83rem; min-height:30px }
+  #policies { gap:6px; margin-top:12px }
+  #policies button { padding:9px 7px; border-radius:9px }
+  #policies strong { font-size:.8rem; line-height:1.4 }
+  #policies b { font-size:1.04rem; display:block }
+  #policies span { font-size:.78rem }
+  #policies small { font-size:.75rem }
+  .controls { padding:10px; margin:11px 0 }
+  .filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .filters label { display:grid; gap:4px; font-size:.8rem }
+  .filters select { width:100%; padding:6px 4px; font-size:.81rem }
+  #reset { width:100%; align-self:end }
+  .navigate { grid-template-columns:1fr auto 1fr; gap:7px }
+  #ticket { grid-column:1/-1; font-size:.84rem }
+  #prev,#next { font-size:.83rem; padding-inline:4px }
+  .box,.feedback,.trace { padding:13px }
+  .attributes div { padding-left:8px }
+  .attributes dt { font-size:.75rem }
+  .attributes dd { font-size:.93rem }
+  table { font-size:.82rem }
+  td,th { padding-inline:5px }
+  tr > :first-child { padding-left:12px }
+  #decisions .result { width:21% }
+  .mark { padding:2px 5px; font-size:.76rem }
+  .metrics tr > :first-child { width:48px }
+  .metrics tr > :last-child { padding-right:11px }
+  .hint,footer { font-size:.8rem }
+  #evidence .trace th, #evidence .trace td { font-size:.76rem; padding-inline:2px }
+}
+@media print {
+  body { background:white }
+  main { padding:0 }
+  .grid { display:block }
+  .panel { margin-bottom:10px }
+  #evidence { max-height:none; overflow:visible }
+  tr,.trace,.box { break-inside:avoid }
+  .metrics thead th { position:static }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="label"><b>R329</b>RCAEval · RE2-OB 值班复盘</div>
+    <div class="flex">
+      <h1>补查名额留给哪些工单？</h1>
+      <label class="toggle"><input id="blind" type="checkbox" aria-controls="policies outcomeFilter decisions reference">隐藏答案与判分</label>
+    </div>
+    <p id="budget"></p>
+  </header>
+  <noscript>请启用 JavaScript 查看离线复盘。</noscript>
+  <section aria-label="同预算策略比较">
+    <div id="policies" role="group" aria-label="选择补查策略"></div>
+    <p id="policyNote" class="hint"></p>
+  </section>
+  <section class="controls panel" aria-label="筛选和选择工单">
+    <div class="filters">
+      <label id="outcomeFilter">结果变化
+        <select id="outcome">
+          <option value="all">全部变化</option>
+          <option value="gain">仅复核错，补查对</option>
+          <option value="loss">仅复核对，补查错</option>
+          <option value="first_gain">首选错，补查对</option>
+          <option value="first_loss">首选对，补查错</option>
+          <option value="missing">存在缺答</option>
+        </select>
+      </label>
+      <label>首次派单
+        <select id="dispatch">
+          <option value="all">全部意愿</option>
+          <option value="send">愿意派单</option>
+          <option value="hold">暂缓派单</option>
+          <option value="missing">未登记</option>
+        </select>
+      </label>
+      <label>当前策略
+        <select id="picked">
+          <option value="all">全部工单</option>
+          <option value="yes">已入选</option>
+          <option value="no">未入选</option>
+        </select>
+      </label>
+      <button id="reset" type="button">清除筛选</button>
+    </div>
+    <div class="navigate">
+      <select id="ticket" aria-label="选择工单"></select>
+      <button id="prev" type="button">上一单</button>
+      <span id="count"></span>
+      <button id="next" type="button">下一单</button>
+    </div>
+  </section>
+  <div class="sr" role="status" aria-live="polite" aria-atomic="true" id="live"></div>
+  <div class="panel empty" id="empty" hidden>没有同时符合这些条件的工单。可以放宽条件或清除筛选。</div>
+  <div id="detail" class="grid">
+    <section class="panel" aria-labelledby="ticketTitle">
+      <div class="box">
+        <div class="flex"><h2 id="ticketTitle"></h2><span class="stamp" id="chosen"></span></div>
+        <dl class="attributes">
+          <div><dt>首次派单意愿</dt><dd id="intent"></dd></div>
+          <div><dt>主动要求补查</dt><dd id="want"></dd></div>
+          <div><dt>补查优先级</dt><dd id="rank"></dd></div>
+        </dl>
+      </div>
+      <table id="decisions">
+        <caption class="sr">首次登记和两种后续判断各自选择的服务</caption>
+        <thead></thead><tbody></tbody>
+      </table>
+      <div class="feedback" id="reference" hidden></div>
+      <div class="box">
+        <h3>这张工单获得补查名额了吗？</h3>
+        <div id="membership"></div>
+        <p class="hint">蓝色行显示当前策略采纳的答复。两份后续判断从同一次登记独立开始，仅补查分支能看到追踪摘要。优先级从 0 到 100，越高越希望优先补查。</p>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="evidenceTitle">
+      <div class="box">
+        <div class="flex">
+          <h2 id="evidenceTitle">工单证据</h2>
+          <div class="views" role="group" aria-label="切换证据">
+            <button type="button" data-view="metrics" aria-controls="evidence">首屏指标</button>
+            <button type="button" data-view="trace" aria-controls="evidence">追踪摘要</button>
+          </div>
+        </div>
+        <p class="hint" id="window"></p>
+      </div>
+      <div id="evidence" tabindex="0" role="region" aria-label="工单证据明细"></div>
+    </section>
+  </div>
+  <footer>服务首选按与标注服务一致计命中，缺答计未中。每条分支只运行一次，单张工单的差异也可能来自采样波动。切换证据只影响本页显示，不改变原来的补查选择。</footer>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const data = JSON.parse($("data").textContent);
+  const ids = Object.keys(data.cases).sort();
+  const policies = data.policies.map(p => ({...p, members:new Set(p.selected)}));
+  const all = "all";
+  const intent = {send:"愿意派单", hold:"暂缓派单"};
+  const want = {yes:"愿意", no:"不需要"};
+  const decisions = {first:"首次登记",plain:"仅复核",extra:"补查追踪"};
+  const pretty = new Intl.NumberFormat("zh-CN",{maximumSignificantDigits:6,useGrouping:false});
+  let policy = policies.find(p => p.id === "agent") || policies[0];
+  let current = ids[0], view = "metrics", filtered = [];
+  const el = (tag, text, cls) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  };
+  const th = (text,scope) => {
+    const node = el("th",text);
+    node.scope = scope;
+    return node;
+  };
+  function show(v) {
+    if (v == null) return "—";
+    if (typeof v === "number") return pretty.format(v);
+    if (typeof v === "object") return Object.entries(v).map(([k,x]) => k + " " + show(x)).join(" · ");
+    return String(v);
+  }
+  const yes = (row,arm) => row[arm] != null && row[arm] === row.truth;
+  const path = (p,id) => p.members.has(id) ? "extra" : "plain";
+  const blind = () => $("blind").checked;
+
+  function summaries() {
+    const total = ids.length;
+    const baseline = blind() ? null : ids.filter(id => yes(data.cases[id],"plain")).length;
+    for (const p of policies) {
+      const b = p.button;
+      b.setAttribute("aria-pressed",String(policy === p));
+      const summary = el("span",undefined,"flex");
+      const count = el("span");
+      if (blind()) {
+        count.append(el("b",p.members.size + " / " + total),"入选");
+        summary.append(count);
+      } else {
+        const hits = ids.filter(id => yes(data.cases[id],path(p,id))).length;
+        const delta = hits - baseline;
+        count.append(el("b",hits + " / " + total),"命中");
+        summary.append(count,el("small","净变化 " + (delta > 0 ? "+" : "") + delta + " 单"));
+      }
+      b.replaceChildren(el("strong",p.label),summary);
+    }
+    const note = blind() ? "答案已隐藏。各策略只显示入选数量。" :
+      "只用原材料复核，命中 " + baseline + " 单。各策略的净变化与此对照，筛选不改变全量结果。";
+    $("policyNote").textContent = note;
+  }
+
+  function changed(row, kind) {
+    if (kind === all || blind()) return true;
+    if (kind === "missing") return Object.keys(decisions).some(k => row[k] == null);
+    const base = kind.startsWith("first_") ? "first" : "plain";
+    if (row[base] == null || row.extra == null) return false;
+    return kind.endsWith("gain") ? !yes(row,base) && yes(row,"extra") : yes(row,base) && !yes(row,"extra");
+  }
+
+  function filterCases() {
+    const state = $("dispatch").value;
+    const selected = $("picked").value;
+    filtered = ids.filter(id => {
+      const row = data.cases[id];
+      return (state === all || (row.dispatch ?? "missing") === state)
+        && (selected === all || policy.members.has(id) === (selected === "yes"))
+        && changed(row,$("outcome").value);
+    });
+    if (!filtered.includes(current)) current = filtered[0] ?? null;
+    const choices = filtered.map(id => {
+      const label = policy.members.has(id) ? "已入选" : "未入选";
+      const option = el("option",id + "　·　优先级 " + show(data.cases[id].priority) + "　·　" + label);
+      option.value = id;
+      return option;
+    });
+    if (!choices.length) choices.push(el("option","无匹配工单"));
+    $("ticket").replaceChildren(...choices);
+    $("ticket").disabled = !filtered.length;
+    renderCase();
+  }
+
+  function comparison(row) {
+    const table = $("decisions");
+    const head = el("tr");
+    head.append(th("阶段","col"),th("选择的服务","col"));
+    if (!blind()) {
+      const mark = th("判定","col");
+      mark.className = "result";
+      head.append(mark);
+    }
+    table.tHead.replaceChildren(head);
+    table.tBodies[0].replaceChildren();
+    for (const [arm,label] of Object.entries(decisions)) {
+      const selected = path(policy,current) === arm;
+      const tr = el("tr");
+      tr.dataset.arm = arm;
+      tr.dataset.chosen = String(selected);
+      const title = th(label,"row");
+      if (selected) title.append(el("span","策略采纳","picked"));
+      tr.append(title,el("td",row[arm] ?? "缺答"));
+      if (!blind()) {
+        const cell = el("td",undefined,"result");
+        const hit = yes(row,arm);
+        const mark = row[arm] == null ? el("span","缺答","mark") :
+          el("span",hit ? "命中" : "未中","mark " + (hit ? "correct" : "wrong"));
+        cell.append(mark);
+        tr.append(cell);
+      }
+      table.tBodies[0].append(tr);
+    }
+    const answer = $("reference");
+    answer.replaceChildren();
+    answer.hidden = blind();
+    if (!blind()) {
+      answer.append(el("strong","标注服务　" + row.truth),el("p","故障类型　" + row.fault,"hint"));
+    }
+    $("membership").replaceChildren();
+    for (const p of policies) {
+      const info = el("p",undefined,"flex");
+      info.dataset.policyId = p.id;
+      info.append(el("span",p.label),el("b",p.members.has(current) ? "入选 · 补查" : "未入选 · 仅复核"));
+      $("membership").append(info);
+    }
+  }
+
+  function grid(labels,caption,cls) {
+    const table = el("table",undefined,cls);
+    table.append(el("caption",caption,"sr"));
+    const head = table.createTHead().insertRow();
+    for (const label of labels) head.append(th(label,"col"));
+    table.createTBody();
+    return table;
+  }
+
+  function metrics(rows) {
+    const table = grid(["序号","指标名称","异常分"],"首屏 BARO 异常指标排名","metrics");
+    rows.forEach((r,i) => {
+      const tr = table.tBodies[0].insertRow();
+      tr.append(th(i+1,"row"),el("td",r.name),el("td",show(r.score)));
+    });
+    $("evidence").append(table);
+  }
+
+  function traces(rows) {
+    rows.forEach((r,i) => {
+      const card = el("article",undefined,"trace");
+      const top = el("div",undefined,"flex");
+      top.append(el("h3",(i+1) + "　" + show(r.service)),el("span","变化 " + show(r.change),"mark"));
+      const table = grid(["时段","Span 数","P50","P90","错误"],show(r.operation) + " 的两窗读数");
+      for (const [key,label] of [["before","分界前"],["after","分界后"]]) {
+        const part = r[key];
+        const tr = table.tBodies[0].insertRow();
+        tr.append(th(label,"row"));
+        for (const field of ["requests","p50_ms","p90_ms","errors"]) tr.append(el("td",show(part?.[field])));
+      }
+      card.append(top,el("p",show(r.operation),"hint"),table);
+      $("evidence").append(card);
+    });
+  }
+
+  function evidence() {
+    const box = $("evidence");
+    box.replaceChildren();
+    box.scrollTop = 0;
+    for (const b of document.querySelectorAll("button[data-view]")) b.setAttribute("aria-pressed",String(b.dataset.view === view));
+    if (current == null) return;
+    const rows = data.cases[current][view] || [];
+    $("window").textContent = view === "metrics" ?
+      "分界前后分别有 " + data.cases[current].samples.join("、") + " 行指标，展示 BARO 异常分前 20 项。首次登记可见指标和候选服务。" :
+      "分界前后各 600 秒，按 P90 倍率和错误率变化展示前 20 个操作。P50、P90 单位为毫秒。横线表示缺值，排名不能确定责任端。";
+    if (!rows.length) box.append(el("p","本单没有可展示的读数。","empty"));
+    else if (view === "metrics") metrics(rows);
+    else traces(rows);
+  }
+
+  function renderCase() {
+    const index = filtered.indexOf(current);
+    $("count").textContent = "第 " + (index+1) + " / " + filtered.length + " 单";
+    $("prev").disabled = index <= 0;
+    $("next").disabled = index < 0 || index === filtered.length - 1;
+    $("empty").hidden = index >= 0;
+    $("detail").hidden = index < 0;
+    if (index < 0) {
+      $("live").textContent = "没有匹配的工单";
+      return;
+    }
+    $("ticket").value = current;
+    const row = data.cases[current];
+    $("ticketTitle").textContent = "工单 " + current;
+    $("chosen").textContent = policy.members.has(current) ? "已入选 · 补查追踪" : "未入选 · 仅复核";
+    $("intent").textContent = intent[row.dispatch] || "未登记";
+    $("want").textContent = want[row.read] || "未登记";
+    $("rank").textContent = show(row.priority);
+    comparison(row);
+    evidence();
+    $("live").textContent = policy.label + "，" + $("count").textContent + "，" + current + "，" + $("chosen").textContent;
+  }
+
+  function refresh() {
+    if (blind()) $("outcome").value = all;
+    $("outcomeFilter").hidden = blind();
+    $("outcome").disabled = blind();
+    $("reference").replaceChildren();
+    $("reference").hidden = true;
+    $("decisions").tHead.replaceChildren();
+    $("decisions").tBodies[0].replaceChildren();
+    summaries();
+    filterCases();
+  }
+
+  $("budget").textContent = ids.length + " 张工单，每种策略补查 " + data.budget +
+    " 张。入选工单补查追踪，其余只用原材料复核。";
+  for (const p of policies) {
+    const b = el("button");
+    b.type = "button";
+    b.dataset.policy = p.id;
+    b.setAttribute("aria-controls","ticket decisions membership");
+    b.addEventListener("click",() => {policy = p; refresh();});
+    p.button = b;
+    $("policies").append(b);
+  }
+  $("blind").addEventListener("change",refresh);
+  for (const key of ["outcome","dispatch","picked"]) $(key).addEventListener("change",filterCases);
+  $("reset").addEventListener("click",() => {
+    for (const key of ["outcome","dispatch","picked"]) $(key).value = all;
+    filterCases();
+  });
+  $("ticket").addEventListener("change",() => {current = $("ticket").value; renderCase();});
+  for (const [id,step] of [["prev",-1],["next",1]]) {
+    $(id).addEventListener("click",() => {current = filtered[filtered.indexOf(current) + step]; renderCase();});
+  }
+  for (const b of document.querySelectorAll("button[data-view]")) {
+    b.addEventListener("click",() => {view = b.dataset.view; evidence();});
+  }
+  refresh();
+})();
+</script>
+</body>
+</html>
