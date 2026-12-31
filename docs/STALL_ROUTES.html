@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>同路和直连的 Redis 探测 · R445</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f6;color:#123445;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:840px;margin:auto;padding:22px 16px;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0 0 8px}h1{font-size:clamp(22px,4vw,29px)}h2{font-size:18px}
+p,small,footer{color:#486172}small,footer{display:block;font-size:.9em}
+nav{display:flex;gap:6px;margin:14px 0 10px}
+button,select{color:inherit;background:#fff;font:inherit;font-weight:600;cursor:pointer;
+ border:1px solid #a3b9c3;border-radius:6px;padding:6px 12px}
+button[aria-pressed=true]{background:#124e60;border-color:#124e60;color:white}
+button:hover,select:hover{border-color:#124e60}
+:focus-visible{outline:3px solid #2289a3;outline-offset:2px}
+#reset{margin-left:auto}
+section{background:#fff;border:1px solid #c5d7de;border-radius:12px;overflow:hidden;margin:9px 0}
+table{width:100%;table-layout:fixed;border-spacing:0}
+td,th{border-bottom:1px solid #e0e9ec;text-align:left;padding:10px 14px;vertical-align:middle}
+th{font-weight:600}th+th,td{border-left:1px solid #e0e9ec}
+thead{background:#e6eff2}th small{font-weight:400}
+#pair th:first-child{width:28%}
+select{width:100%;max-width:175px}
+.measure{color:#205d85;font-weight:600;font-size:1.1em}
+.bar{position:relative;background:#e4edf2;height:9px;border-radius:3px;margin-top:4px}
+.bar div{height:100%;background:currentColor;border-radius:3px}
+.bar:after{content:"";position:absolute;top:-2px;height:13px;left:var(--line);width:1px;background:#162c35}
+.direct,.main{background:#edf8f5}.direct .measure,.main td{color:#006b5b}
+.actual{background:#fff3dc}.actual small{color:#5b4930}
+#reason{margin:0;padding:11px 14px;background:#f7fafb;color:#1d4659}
+#keys{margin:0 0 11px}
+#batch{margin:18px 0 10px}#batch p{color:#183b4c}
+#batch th:first-child{width:30%;word-break:keep-all}#batch td,#batch th:not(:first-child){text-align:center}
+#batch td{white-space:nowrap}.error{color:#9b370d}.main td,.result td{font-weight:600}
+footer{border-top:1px solid #cadade;margin-top:14px;padding-top:10px}
+@media(max-width:560px){
+ body{font-size:13px}main{padding:12px 8px}button,select{padding:7px 3px}
+ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}#reset{grid-column:1/-1;margin:0;justify-self:end;padding:3px 8px}
+ td,th{padding:8px 6px}.measure{font-size:1.04em}small,footer{font-size:12px}
+ #pair th:first-child{width:31%}#reason{padding:9px}
+ #batch td,#batch th{padding:7px 2px;font-size:12px}#batch th:first-child{width:29%;padding-left:5px}
+}
+</style>
+<main>
+<h1>两条连接都慢，先查哪里？</h1>
+<p>在隔离台架上，购物车的 HMGET 和同路 PING 各用一条长连接。两者经同一台 TCP 转发器访问同一个 Redis 实例。</p>
+<nav aria-label="查看范围">
+<button id="same">只看同路</button>
+<button id="direct">加看直连</button>
+<button id="reveal">揭晓与汇总</button>
+<button id="reset">恢复初始对照</button>
+</nav>
+<small>从 <span id="total"></span> 笔请求中选两笔。样本编号已打乱，揭晓时可查原记录号。换样本后重新隐藏。</small>
+<section>
+<table id="pair">
+<thead><tr><th>请求</th><th><select id="left" aria-label="左侧样本"></select></th><th><select id="right" aria-label="右侧样本"></select></th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="reason" aria-live="polite"></p>
+</section>
+<small id="keys"></small>
+<p id="rule"></p>
+<div id="batch" hidden>
+<h2>全批首查结果</h2>
+<p id="change"></p>
+<small>各列按实际暂停对象分组。每格为判断正确笔数 / 本组笔数，未暂停时以未报慢为正确。</small>
+<section>
+<table>
+<thead><tr><th>判断依据</th><th>未暂停</th><th>购物车</th><th>Redis</th><th>转发器</th></tr></thead>
+<tbody id="summary"></tbody>
+</table>
+</section>
+<small>各法都先看业务慢线。单看一种往返时，快查购物车，慢查 Redis。三路核对沿用直连法，若 HMGET 和同路 PING 快慢不一致则暂缓。</small>
+</div>
+<footer>
+<p>业务耗时已扣除台架为同步干预而设置的人工等待。各次往返从采集端写入缓冲区计到完整回包，互有重叠，不能相加。写入时刻不能证明请求已抵达 Redis。</p>
+<p>台架仅模拟进程暂停。判断用于安排首查顺序，不能据此确认根因。<span id="limit" hidden>即使直连很快，也不能排除 Redis 在某条连接上出现等待。</span></p>
+</footer>
+</main>
+<script id="data" type="application/json">{"rows":[{"seq":91,"arm":"H","client":1.7234250000000202,"wire":0.30455,"ping":0.375645,"direct":0.148362,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":44,"arm":"H","client":2.3338020000000483,"wire":0.312868,"ping":0.393045,"direct":0.158594,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":19,"arm":"H","client":2.2354889999999727,"wire":0.311548,"ping":0.384942,"direct":0.120138,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":64,"arm":"B","client":286.597267,"wire":284.113719,"ping":284.082169,"direct":284.03686,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":27,"arm":"H","client":2.2579240000000027,"wire":0.309409,"ping":0.400764,"direct":0.161179,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":12,"arm":"H","client":2.7390459999999734,"wire":0.295521,"ping":0.372819,"direct":0.133198,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":69,"arm":"C","client":285.329213,"wire":283.90883,"ping":284.010543,"direct":0.148204,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":85,"arm":"B","client":279.98457499999995,"wire":278.176959,"ping":278.139495,"direct":278.099851,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":21,"arm":"B","client":287.371777,"wire":285.396179,"ping":285.294492,"direct":285.256197,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":89,"arm":"H","client":1.9202939999999558,"wire":0.311142,"ping":0.389691,"direct":0.140603,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":47,"arm":"A","client":284.635026,"wire":0.368681,"ping":0.422477,"direct":0.147595,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":83,"arm":"H","client":1.4205440000000067,"wire":0.16977,"ping":0.239902,"direct":0.100096,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":37,"arm":"C","client":280.558495,"wire":278.809657,"ping":278.996954,"direct":0.153978,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":71,"arm":"C","client":286.105006,"wire":284.487166,"ping":284.693724,"direct":0.156846,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":4,"arm":"H","client":2.0304780000000164,"wire":0.257724,"ping":0.346058,"direct":0.109737,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":8,"arm":"C","client":289.41064500000005,"wire":286.414572,"ping":286.505214,"direct":0.161173,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":75,"arm":"H","client":1.9974569999999972,"wire":0.41034,"ping":0.355166,"direct":0.155019,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":96,"arm":"C","client":280.137532,"wire":278.509407,"ping":278.595421,"direct":0.150826,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":48,"arm":"A","client":286.114116,"wire":0.359492,"ping":0.491905,"direct":0.147665,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":46,"arm":"A","client":284.50716,"wire":0.213322,"ping":0.245314,"direct":0.145446,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":82,"arm":"H","client":1.5033659999999713,"wire":0.177764,"ping":0.25033,"direct":0.099676,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":22,"arm":"B","client":287.30163300000004,"wire":285.280849,"ping":285.244296,"direct":285.202955,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":6,"arm":"C","client":287.585174,"wire":284.871301,"ping":284.963711,"direct":0.154041,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":57,"arm":"H","client":1.8792770000000019,"wire":0.283845,"ping":0.361235,"direct":0.215837,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":98,"arm":"H","client":1.6571179999999686,"wire":0.194345,"ping":0.271013,"direct":0.124144,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":59,"arm":"H","client":2.033603000000028,"wire":0.451653,"ping":0.515281,"direct":0.378943,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":23,"arm":"B","client":288.008835,"wire":285.537542,"ping":285.486262,"direct":285.428484,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":33,"arm":"H","client":2.107991000000027,"wire":0.364714,"ping":0.279966,"direct":0.119174,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":5,"arm":"C","client":287.798963,"wire":285.342927,"ping":285.452101,"direct":0.152131,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":61,"arm":"B","client":294.16435400000006,"wire":292.05648,"ping":292.013775,"direct":291.976926,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":79,"arm":"A","client":286.25870900000007,"wire":0.2016,"ping":0.236401,"direct":0.131967,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":28,"arm":"H","client":2.456120999999996,"wire":0.325927,"ping":0.43246,"direct":0.123726,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":3,"arm":"H","client":3.7165519999999788,"wire":0.608129,"ping":0.469622,"direct":0.168223,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":42,"arm":"H","client":1.8086380000000304,"wire":0.298558,"ping":0.374406,"direct":0.134549,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":10,"arm":"H","client":2.5035899999999742,"wire":0.515204,"ping":0.466979,"direct":0.179941,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":38,"arm":"C","client":281.192448,"wire":279.388541,"ping":279.487139,"direct":0.153039,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":80,"arm":"A","client":278.489502,"wire":0.254261,"ping":0.282291,"direct":0.182001,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":24,"arm":"B","client":286.90367,"wire":284.734308,"ping":284.695397,"direct":284.642841,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":74,"arm":"H","client":1.7741930000000252,"wire":0.196326,"ping":0.270158,"direct":0.129389,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":62,"arm":"B","client":285.416522,"wire":283.415475,"ping":283.367867,"direct":283.328512,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":72,"arm":"C","client":287.09650400000004,"wire":285.506495,"ping":285.609555,"direct":0.152753,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":52,"arm":"H","client":1.6200000000000045,"wire":0.173724,"ping":0.246129,"direct":0.101744,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":100,"arm":"H","client":1.6378300000000081,"wire":0.276735,"ping":0.351722,"direct":0.099334,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":70,"arm":"C","client":288.59341000000006,"wire":286.83717,"ping":286.954458,"direct":0.157385,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":17,"arm":"H","client":2.5057619999999474,"wire":0.386513,"ping":0.434631,"direct":0.155496,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":2,"arm":"H","client":3.229862999999966,"wire":0.488771,"ping":0.428335,"direct":0.21562,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":87,"arm":"B","client":282.57838599999997,"wire":281.009627,"ping":280.847558,"direct":280.797546,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":40,"arm":"C","client":282.631624,"wire":280.643573,"ping":280.751318,"direct":0.155477,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":60,"arm":"H","client":2.364346000000012,"wire":0.268506,"ping":0.348499,"direct":0.178491,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":31,"arm":"B","client":277.15821700000004,"wire":275.367573,"ping":275.248939,"direct":275.205362,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":77,"arm":"A","client":286.150315,"wire":0.454039,"ping":0.405339,"direct":0.16285,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":45,"arm":"A","client":293.451863,"wire":0.368578,"ping":0.413021,"direct":0.151965,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":65,"arm":"H","client":2.3363429999999994,"wire":0.257257,"ping":0.328121,"direct":0.15227,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":39,"arm":"C","client":285.202976,"wire":283.204617,"ping":283.312596,"direct":0.16835,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":1,"arm":"H","client":6.472309999999993,"wire":0.371147,"ping":0.298949,"direct":0.133398,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":43,"arm":"H","client":2.010575000000017,"wire":0.29397,"ping":0.376289,"direct":0.143857,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":36,"arm":"H","client":2.118655999999987,"wire":0.197516,"ping":0.265546,"direct":0.129139,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":15,"arm":"A","client":288.799696,"wire":0.458361,"ping":0.503882,"direct":0.185326,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":26,"arm":"H","client":2.2545169999999644,"wire":0.340773,"ping":0.419192,"direct":0.154583,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":73,"arm":"H","client":1.836279999999988,"wire":0.269324,"ping":0.366115,"direct":0.174038,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":50,"arm":"H","client":1.691299000000015,"wire":0.269832,"ping":0.345065,"direct":0.106749,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":95,"arm":"C","client":283.59463400000004,"wire":281.776993,"ping":281.867977,"direct":0.156544,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":56,"arm":"A","client":287.29818499999993,"wire":0.383124,"ping":0.429374,"direct":0.180269,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":93,"arm":"C","client":283.24202199999996,"wire":281.696479,"ping":281.812355,"direct":0.142047,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":54,"arm":"A","client":287.13166999999993,"wire":0.279468,"ping":0.358917,"direct":0.188757,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":9,"arm":"H","client":3.0154430000000048,"wire":0.388793,"ping":0.274101,"direct":0.157542,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":7,"arm":"C","client":288.840357,"wire":286.006659,"ping":286.102795,"direct":0.160328,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":18,"arm":"H","client":2.318637000000024,"wire":0.392871,"ping":0.283237,"direct":0.125427,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":88,"arm":"B","client":282.081638,"wire":280.253261,"ping":280.204719,"direct":280.163472,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":41,"arm":"H","client":2.092879000000039,"wire":0.267594,"ping":0.353016,"direct":0.136193,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":16,"arm":"A","client":285.395798,"wire":0.468385,"ping":0.352508,"direct":0.169993,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":68,"arm":"H","client":1.5575690000000009,"wire":0.180535,"ping":0.249854,"direct":0.108357,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":49,"arm":"H","client":1.9086750000000166,"wire":0.289744,"ping":0.366082,"direct":0.122716,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":76,"arm":"H","client":2.019182999999998,"wire":0.421993,"ping":0.564445,"direct":0.117284,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":63,"arm":"B","client":287.195775,"wire":285.27065,"ping":285.22894,"direct":285.181498,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":92,"arm":"H","client":1.5027670000000057,"wire":0.179501,"ping":0.25425,"direct":0.114265,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":25,"arm":"H","client":2.2262929999999983,"wire":0.230879,"ping":0.287231,"direct":0.139189,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":78,"arm":"A","client":287.038976,"wire":0.219376,"ping":0.250553,"direct":0.148633,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":66,"arm":"H","client":1.7875139999999874,"wire":0.202549,"ping":0.283093,"direct":0.134407,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":11,"arm":"H","client":3.2264809999999784,"wire":0.4174,"ping":0.497431,"direct":0.120587,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":99,"arm":"H","client":2.2815760000000296,"wire":0.22892,"ping":0.309467,"direct":0.109288,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":84,"arm":"H","client":2.1152170000000297,"wire":0.420694,"ping":0.305555,"direct":0.147639,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":34,"arm":"H","client":2.7797499999999786,"wire":0.331134,"ping":0.437897,"direct":0.168417,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":30,"arm":"B","client":284.863943,"wire":282.870029,"ping":282.742065,"direct":282.694296,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":14,"arm":"A","client":299.28703,"wire":0.446886,"ping":0.510382,"direct":0.159951,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":13,"arm":"A","client":288.08001299999995,"wire":0.355495,"ping":0.40339,"direct":0.170007,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":90,"arm":"H","client":1.6389159999999947,"wire":0.186817,"ping":0.25631,"direct":0.100018,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":86,"arm":"B","client":279.42886899999996,"wire":277.870149,"ping":277.754445,"direct":277.692676,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":55,"arm":"A","client":291.39496699999995,"wire":0.314468,"ping":0.360295,"direct":0.152658,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":81,"arm":"H","client":1.662554,"wire":0.203232,"ping":0.275329,"direct":0.137242,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":94,"arm":"C","client":282.614823,"wire":280.908319,"ping":280.979819,"direct":0.159946,"picks":{"wire":"B","ping":"B","bypass":"A","same":"B","pair":"C","triple":"C"}},{"seq":97,"arm":"H","client":1.8550860000000284,"wire":0.291627,"ping":0.37191,"direct":0.139163,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":20,"arm":"H","client":2.7769030000000043,"wire":0.220169,"ping":0.290352,"direct":0.112479,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":67,"arm":"H","client":1.7519909999999754,"wire":0.349246,"ping":0.307268,"direct":0.104698,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":32,"arm":"B","client":277.311222,"wire":275.382966,"ping":275.299461,"direct":275.257605,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":51,"arm":"H","client":1.8055820000000153,"wire":0.17621,"ping":0.246785,"direct":0.103185,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":58,"arm":"H","client":1.7656309999999849,"wire":0.236971,"ping":0.312584,"direct":0.100996,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}},{"seq":29,"arm":"B","client":289.28272499999997,"wire":287.363468,"ping":287.295313,"direct":287.226814,"picks":{"wire":"B","ping":"B","bypass":"B","same":"B","pair":"B","triple":"B"}},{"seq":53,"arm":"A","client":286.12378399999994,"wire":0.324447,"ping":0.408505,"direct":0.143681,"picks":{"wire":"A","ping":"A","bypass":"A","same":"A","pair":"A","triple":"A"}},{"seq":35,"arm":"H","client":3.2452540000000454,"wire":0.383298,"ping":0.468947,"direct":0.147552,"picks":{"wire":"H","ping":"H","bypass":"H","same":"H","pair":"H","triple":"H"}}],"counts":{"wire":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"B":16}},"ping":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"B":16}},"bypass":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"A":16}},"same":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"B":16}},"pair":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"C":16}},"triple":{"H":{"H":52},"A":{"A":16},"B":{"B":16},"C":{"C":16}}}}</script>
+<script>
+const $=id=>document.getElementById(id);
+const {rows,counts}=JSON.parse($("data").textContent);
+const byId=new Map(rows.map(r=>[String(r.seq),r]));
+const selectors=[$("left"),$("right")];
+const modes=["same","direct","reveal"];
+const advice={H:"未报慢",A:"购物车",B:"Redis",C:"共享路径","?":"暂缓"};
+const truth={H:"未暂停",A:"购物车",B:"Redis",C:"转发器"};
+const methods={same:"HMGET + 同路",pair:"HMGET + 直连",triple:"三路核对",wire:"仅 HMGET",ping:"仅同路 PING",bypass:"仅直连 PING"};
+$("total").textContent=rows.length;
+for(const s of selectors)rows.forEach((r,i)=>s.add(new Option("样本 "+String(i+1).padStart(2,"0"),r.seq)));
+function note(node,text){
+  const small=document.createElement("small");small.textContent=text;node.append(small);
+}
+function line(body,title,sub,cls=""){
+  const tr=body.insertRow();tr.className=cls;
+  const th=document.createElement("th");th.scope="row";th.textContent=title;tr.append(th);
+  if(sub)note(th,sub);
+  return tr;
+}
+function summary(){
+  const body=$("summary");body.replaceChildren();
+  for(const [method,name] of Object.entries(methods)){
+    const tr=line(body,name,"",method==="pair"?"main":"");
+    for(const arm of "HABC"){
+      const cm=counts[method][arm];
+      const n=Object.values(cm).reduce((a,b)=>a+b,0);
+      const cell=tr.insertCell(),correct=cm[arm]??0;
+      cell.textContent=correct+" / "+n;
+      if(correct<n)cell.className="error";
+    }
+  }
+  const changed=rows.filter(r=>r.picks&&r.picks.same!==r.picks.pair);
+  const gain=changed.filter(r=>r.picks.pair===r.arm).length;
+  const loss=changed.filter(r=>r.picks.same===r.arm).length;
+  const via=counts.same.C;
+  $("change").textContent="暂停转发器的 "+rows.filter(r=>r.arm==="C").length+" 笔中，同路法有 "+
+    (via.B??0)+" 笔指向 Redis。保留 HMGET，把同路 PING 换成直连 PING，全批改对 "+gain+" 笔，改错 "+loss+" 笔。";
+}
+function draw(stage){
+  const pair=selectors.map(s=>byId.get(s.value));
+  modes.forEach((id,i)=>$(id).setAttribute("aria-pressed",String(i===stage)));
+  const body=$("pair").tBodies[0];body.replaceChildren();
+  const fields=[["client","业务耗时","GetCart"],["wire","HMGET","经转发器"],["ping","同路 PING","经转发器"]];
+  if(stage)fields.push(["direct","直连 PING","绕过转发器"]);
+  const scale=Math.max(300,...pair.filter(r=>r.picks).flatMap(r=>fields.map(([k])=>50*Math.ceil(r[k]/50))));
+  for(const [k,title,sub] of fields){
+    const tr=line(body,title,sub,k==="direct"?"direct":"");
+    for(const row of pair){
+      const cell=tr.insertCell();
+      if(!row.picks){cell.textContent="核验未过";continue}
+      const v=row[k];cell.className="measure";
+      cell.textContent=v<0.1?"< 0.1 ms":v.toFixed(1)+" ms";
+      const bar=document.createElement("div");bar.className="bar";
+      bar.style.setProperty("--line",100*(k==="client"?150:100)/scale+"%");
+      const fill=document.createElement("div");
+      fill.style.width=100*v/scale+"%";
+      if(v>0)fill.style.minWidth="1px";
+      bar.append(fill);cell.append(bar);
+    }
+  }
+  for(const method of stage?["same","pair"]:["same"]){
+    const tr=line(body,method==="same"?"同路法":"直连法","优先查",method==="pair"?"result main":"result");
+    for(const row of pair){
+      const cell=tr.insertCell(),pick=row.picks?.[method];
+      cell.textContent=pick?advice[pick]:"未评";
+      if(stage===2&&pick&&pick!=="?"){
+        note(cell,pick===row.arm?"判断正确":"判断有误");
+        if(pick!==row.arm)cell.className="error";
+      }
+    }
+  }
+  if(stage===2){
+    const tr=line(body,"实际暂停","台架记录","actual");
+    for(const row of pair){
+      const cell=tr.insertCell();cell.textContent=truth[row.arm];note(cell,"记录 #"+row.seq);
+    }
+  }
+  $("reason").textContent=stage
+    ?"直连 PING 从同一采集端绕开转发器，仍访问同一个 Redis 实例。直连法只用业务耗时、HMGET 和直连 PING。"
+    :"同路法看 HMGET 和同路 PING。若两条连接一起变慢，等待可能发生在哪一段？";
+  $("keys").textContent="横条共用 0 至 "+scale+" ms 刻度，极短耗时用细线表示。竖线标出慢线，判断用未舍入的计时。";
+  $("rule").textContent="业务耗时不足 150 ms 时不报慢。达到慢线后，各次往返满 100 ms 算慢。两项都快先查购物车，都慢先查 Redis。"+
+    (stage?"直连法遇到 HMGET 慢、直连快时先查共享路径，反过来则暂缓。":"同路法遇到一快一慢时暂缓。");
+  $("limit").hidden=stage===0;
+  $("batch").hidden=stage!==2;$("summary").replaceChildren();$("change").textContent="";
+  if(stage===2)summary();
+}
+function jump(){
+  let [a,b,...rest]=location.hash.slice(1).split("/");
+  if(rest.length||a===b||!byId.has(a)||!byId.has(b)){a="5";b="21"}
+  selectors.forEach((s,i)=>s.dataset.before=s.value=i?b:a);
+  draw(0);
+}
+for(const s of selectors)s.onchange=()=>{
+  const other=selectors.find(v=>v!==s);
+  if(other.value===s.value)other.value=s.dataset.before;
+  location.hash=selectors.map(v=>v.value).join("/");
+};
+modes.forEach((id,i)=>$(id).onclick=()=>draw(i));
+$("reset").onclick=()=>{location.hash="5/21";jump()};
+addEventListener("hashchange",jump);
+jump();
+</script>
+</html>

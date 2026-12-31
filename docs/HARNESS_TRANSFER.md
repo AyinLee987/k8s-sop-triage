@@ -12673,7 +12673,7 @@ R337 每张代码题有原名、匿名两种呈现。沿用 R339 同一批 180 �
 
 **同路两条连接都慢，旧规则把 16 次代理停顿全部指给了 Redis。** 保留同笔 HMGET 往返，改用一条绕过代理的同期探测，16 次全改对，原本正确的 84 笔没有改坏。三项全看没有再多分对一笔。只留业务往返和直连作本台架的简易对照。
 
-[逐笔核验](STALL_ROUTES.json) · [打分与连接检查](../scripts/stall_routes.py) · [宿主调度](../experiments/business/cart_stall.py) · [转发器](../experiments/business/stall_relay.py) · [采集](../experiments/business/cart_stall_worker.py)
+[先猜第 5 与 21 笔，再逐步揭晓两条路径](STALL_ROUTES.html#5/21) · [逐笔核验](STALL_ROUTES.json) · [打分与连接检查](../scripts/stall_routes.py) · [宿主调度](../experiments/business/cart_stall.py) · [转发器](../experiments/business/stall_relay.py) · [采集](../experiments/business/cart_stall_worker.py)
 
 |正式分组|笔数|校正后业务 ms|经代理 HMGET ms|经代理 PING ms|直连同一 Redis 的 PING ms|同路双读正确|业务往返配直连正确|
 |---|---:|---:|---:|---:|---:|---:|---:|
