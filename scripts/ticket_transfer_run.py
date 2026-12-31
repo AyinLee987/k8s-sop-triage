@@ -9,7 +9,7 @@ from scripts import ticket_transfer as t
 h, need, s = t.h, t.need, t.queue
 FOLDER = "transfer386"
 DOC = t.DOC.with_name("TICKET_TRANSFER_RUN.json")
-DIGEST = None
+DIGEST = "59b642830d3db993323f3a10a8f99a04ff55efddd0dfa91afc1d2bfb8076915b"
 
 
 def pages():
