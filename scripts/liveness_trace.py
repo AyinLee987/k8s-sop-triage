@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from scripts import cited_page_result as citation
+from scripts import evidence_scope_result as scope
 from scripts import joint_receipts_result as joint
 from scripts import liveness_result as result
 from scripts import log_index_result as repeat
@@ -122,6 +123,16 @@ def frames():
                 == counts["exact"]
             )
         rows[k][field] = cells
+    scope.verified()
+    for report in scope.e.verified():
+        row = rows[report["case"]]
+        info = row.setdefault("sources", {})
+        for x in report["picks"] or []:
+            key = f"{x['ref']}/{x['name']}"
+            item = {
+                f: x[f] for f in ("source", "container", "location", "kind", "status")
+            }
+            need(info.setdefault(key, item) == item)
     return rows
 
 

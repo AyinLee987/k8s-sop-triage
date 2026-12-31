@@ -117,7 +117,7 @@ function cell(a,rule,i,grade){
  const names=items.map(x=>x[0]);if(added)names.push(added);
  const ok=grade&&names.length===Object.keys(rec.gold).length&&names.every(n=>n in rec.gold);
  const name=n=>grade?'<span class="'+(n in rec.gold?'yes':'no')+'">'+(n in rec.gold?'✓ ':'多报 ')+n+'</span>':n;
- let s=items.map(([n,ref])=>'<div>'+name(n)+'<button class="ref" data-ref="'+ref+'" data-arm="'+a+'">#'+ref+'</button></div>').join("");
+ let s=items.map(([n,ref])=>'<div>'+name(n)+'<button class="ref" data-service="'+n+'" data-ref="'+ref+'" data-arm="'+a+'">#'+ref+'</button></div>').join("");
  if(added)s+='<div class="rule">+ '+name(added)+'</div>';
  return '<td class="'+(ok?'good':'')+'">'+(s||'未定')+(ok?'<div class="yes">名单全对</div>':'')+'</td>';
 }
@@ -256,7 +256,11 @@ el("votes").onclick=e=>{
  const row=rec.rows.find(r=>r.号===n);
  const query=rec.follow.tools[n-1];
  const fact=row?row.service+"　成功 "+show(row.success)+"，失败 "+show(row.failed)+"，未知 "+show(row.unknown)+(panelArm==="C"?"，慢 "+show(row.慢次数):""):(n>rec.tools.length?"追加查询 · ":"早期查询 · ")+(labels[query]||query)+"。编号只能核实来源，不能说明模型用了哪一行。";
- el("detail").textContent=a+" 组 #"+n+"　"+fact;
+ const target=b.dataset.service,info=rec.sources[n+"/"+target];
+ const scope={none:"这条可见引用中没有该服务全名",args:"全名只在查询参数中出现",body:"可见正文含服务全名",both:"参数和可见正文都含服务全名",panel:"存活检查表中的同名服务"};
+ const origin=info.source?"　来源 "+info.source+" · "+(info.container||"未指定容器"):"";
+ const note=info.status==="no_probe"?"　该容器未配置存活检查，不能按失败计。":"";
+ el("detail").textContent=a+" 组 #"+n+"　"+fact+"　选择 "+target+"。"+scope[info.location]+"。"+origin+note;
  el("r"+n).classList.add("active");
 };
 el("tabs").onclick=e=>{if(e.target.tagName==="BUTTON")location.hash=e.target.textContent};
