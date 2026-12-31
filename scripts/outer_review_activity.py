@@ -7,7 +7,7 @@ from scripts import outer_review_run as run
 
 h, need, t = run.h, run.need, run.t
 DOC = t.DOC.with_name("OUTER_REVIEW_ACTIVITY.json")
-DIGEST = None
+DIGEST = "0bbc8ee870b2cb32459c53ff45910eae0428a1ed8e420bfea71edfd6e10c43a7"
 KNOWN = ("request_user_input_async", "sleep", "exec")
 
 

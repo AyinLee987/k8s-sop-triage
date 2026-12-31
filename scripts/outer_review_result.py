@@ -8,7 +8,7 @@ from scripts import ticket_follow_run as follow
 h, need, t = run.h, run.need, run.t
 first = t.old.traces.first
 DOC = t.DOC.with_name("OUTER_REVIEW_RESULT.json")
-DIGEST = None
+DIGEST = "78dd8c66b8a24f0d01e7e65633cb14d82fb6a73ddd60d056eb18dbf11f6cf327"
 
 
 def history(ids):

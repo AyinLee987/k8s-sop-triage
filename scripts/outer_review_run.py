@@ -5,7 +5,7 @@ from scripts import outer_review as t
 
 h, need = t.h, t.need
 DOC = t.DOC.with_name("OUTER_REVIEW_RUN.json")
-DIGEST = None
+DIGEST = "49aa1b6e57a975224c67d6d316afd19b099db863bf281fb358629b6edddc17d4"
 
 
 def collect(root):
